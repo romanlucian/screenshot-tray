@@ -72,7 +72,7 @@ that the tray starts by itself, and its icon appears in the top bar.
 
 ## Inside the app
 
-<img src="docs/inside.png" width="100%" alt="The tray with its gear button, the Settings window on its General tab, the top-bar menu, and the About window">
+<img src="docs/inside.png" width="100%" alt="The tray with its gear button, the Settings window on its General tab, the top-bar menu with its three screenshot items, and the About window">
 
 ## Settings
 
@@ -162,8 +162,9 @@ key. Screenshots you sent stay in that server's inbox folder.
 <details>
 <summary><b>Does it replace Ubuntu's screenshot tool?</b></summary>
 <br>
-No. Take screenshots exactly as before, with <kbd>Print</kbd> or your own shortcut.
-Screenshot Tray only shows what Ubuntu saves.
+No. Take screenshots exactly as before, with <kbd>Print</kbd> or your own shortcut, or from
+the tray's top-bar menu, which runs Ubuntu's own screenshot. Screenshot Tray only shows what
+Ubuntu saves.
 </details>
 
 <details>
@@ -211,7 +212,7 @@ ordinary GTK app.
 ```mermaid
 flowchart TB
     subgraph shell ["GNOME Shell"]
-        X["<b>Add-on</b> · extension/extension.js<br/>starts the tray, pins it in the chosen corner, keeps it on top,<br/>adds the top-bar icon and menu, listens for the tray's shortcuts"]
+        X["<b>Add-on</b> · extension/extension.js<br/>starts the tray, pins it in the chosen corner, keeps it on top,<br/>adds the top-bar icon and menu (also GNOME's screenshots),<br/>listens for the tray's shortcuts"]
     end
     subgraph app ["The tray app (GJS + GTK 4)"]
         Y["<b>Tray</b> · extension/app/main.js, tray.js<br/>watches the Screenshots folder, shows the cards,<br/>handles drag and drop"]

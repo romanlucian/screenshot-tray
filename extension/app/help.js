@@ -11,7 +11,7 @@ const HELP_TITLE = 'How to use Screenshot Tray';
 
 const EVERYDAY = [
     ['camera-photo-symbolic', 'Take a screenshot',
-        'Use your usual screenshot shortcut (Print, unless you changed it). The screenshot appears in the tray, in the corner of the screen.'],
+        'Use your usual screenshot shortcut (Print, unless you changed it), or click the tray\'s icon in the top bar: the screenshot tool, the whole screen or the current window. The screenshot appears in the tray, in the corner of the screen.'],
     ['input-mouse-symbolic', 'Drag a card into any app',
         'A terminal gets the file\'s path, which Claude Code and Codex understand. A browser, chat or email gets the file. Once an app takes it, the card leaves the tray, unless you choose to keep it in Settings.'],
     ['edit-copy-symbolic', 'Hover a card for more',
@@ -56,7 +56,7 @@ export function showAbout() {
         application_name: 'Screenshot Tray',
         application_icon: 'com.zincoo.ScreenshotTray',
         developer_name: 'Zincoo · Lucian Roman',
-        version: '1.2.1',
+        version: '1.3',
         website: 'https://zincoo.com',
         comments: 'Your latest screenshots float in the corner of the screen, ready to drag into any app.',
         copyright: '© 2026 Lucian Roman, Zincoo',
