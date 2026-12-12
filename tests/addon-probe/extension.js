@@ -91,6 +91,8 @@ export default class Probe extends Extension {
             },
             closeWindow: title => windowTitled(title).delete(global.get_current_time()),
             stageWidth: () => global.stage.width,
+            // One of GNOME's own shortcuts, as the Shell sees it now.
+            gnomeKey: name => new Gio.Settings({schema_id: 'org.gnome.shell.keybindings'}).get_strv(name),
             windows: () => global.get_window_actors().map(actor => {
                 const window = actor.meta_window;
                 const frame = window.get_frame_rect();

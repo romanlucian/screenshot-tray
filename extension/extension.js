@@ -36,6 +36,23 @@ const SCREENSHOT_ITEMS = [
     ['screenshot', 'Whole screen', 'screenshot-ui-display-symbolic'],
     ['screenshot-window', 'Current window', 'screenshot-ui-window-symbolic'],
 ];
+const MODIFIER_NAMES = {shift: 'Shift', control: 'Ctrl', primary: 'Ctrl', ctrl: 'Ctrl', alt: 'Alt', mod1: 'Alt', super: 'Super'};
+const KEY_NAMES = {space: 'Space', Return: 'Enter', Escape: 'Esc'};
+
+// A shortcut written the way GNOME Settings shows it: ['<Shift>greater'] gives 'Shift + >'.
+// Only the first of several counts; none gives ''.
+function shortcutText(accelerators) {
+    const [accelerator] = accelerators;
+    if (!accelerator)
+        return '';
+    const modifiers = [...accelerator.matchAll(/<(\w+)>/g)]
+        .map(([, name]) => MODIFIER_NAMES[name.toLowerCase()] ?? name);
+    const name = accelerator.replace(/<\w+>/g, '');
+    const keyval = Clutter[`KEY_${name}`];
+    const code = keyval === undefined ? 0 : Clutter.keysym_to_unicode(keyval);
+    const key = KEY_NAMES[name] ?? (code > 32 ? String.fromCodePoint(code).toUpperCase() : name);
+    return [...modifiers, key].join(' + ');
+}
 
 export default class ScreenshotTray extends Extension {
     enable() {
@@ -46,6 +63,7 @@ export default class ScreenshotTray extends Extension {
         this._cancellable = null;
         this._shotSources = new Set();  // screenshots waiting for the menu to close
         this._shotWindow = null;        // the window in front when the menu opened
+        this._gnomeKeys = new Gio.Settings({schema_id: 'org.gnome.shell.keybindings'});
 
         this._settings = this.getSettings();
         this._displayIds = [
@@ -123,6 +141,11 @@ export default class ScreenshotTray extends Extension {
                 return;
             this._shotWindow = this._currentWindow();
             this._shotItems.get('screenshot-window').item.setSensitive(Boolean(this._shotWindow));
+            // Read each time, so a key changed in GNOME Settings shows the next time.
+            for (const [key, {keys}] of this._shotItems) {
+                keys.text = shortcutText(this._gnomeKeys.get_strv(key));
+                keys.visible = keys.text !== '';
+            }
         });
     }
 
@@ -229,6 +252,7 @@ export default class ScreenshotTray extends Extension {
         this._shotSources = null;
         this._shotItems = null;
         this._shotWindow = null;
+        this._gnomeKeys = null;
 
         if (this._restartId)
             GLib.source_remove(this._restartId);

@@ -65,7 +65,7 @@ that the tray starts by itself, and its icon appears in the top bar.
 | **Settings** | The gear above your cards: the corner, how many cards stay, hiding old ones, your servers and your keyboard shortcuts. |
 | **Bring back** | Closed a card by mistake? Bring it back from the tray or the top-bar menu. |
 | **Send to a server** | For Claude Code or Codex on another computer: set up a server in *Settings*, then one click uploads the screenshot over SSH and copies its path there. |
-| **Top-bar icon** | Reaches the tray even while it's hidden: bring back, clear, open the folder, settings, help, quit. |
+| **Top-bar icon** | Take a screenshot with the mouse (the screenshot tool, the whole screen or the current window), and reach the tray even while it's hidden: bring back, clear, open the folder, settings, help, quit. |
 | **Built-in help** | *How to use…* explains everything in plain words. |
 | **Stays out of the way** | It never takes the keyboard, stays out of Alt+Tab and the dock, and is sharp on HiDPI screens. |
 | **Safe** | It never deletes a screenshot, needs no `sudo`, and goes online only when you use *Send to a server*, or set up, test or remove a server in *Settings*. |

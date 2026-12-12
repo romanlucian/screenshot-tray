@@ -619,6 +619,43 @@ function patch(picture, x, y) {
 const difference = (one, other) => Math.max(...one.map((value, i) => Math.abs(value - other[i])));
 const testScale = () => Number(GLib.getenv('TRAY_TEST_SCALE') ?? '1');
 
+const gnomeKeys = new Gio.Settings({schema_id: 'org.gnome.shell.keybindings'});
+const SCREENSHOT_KEYS = ['show-screenshot-ui', 'screenshot', 'screenshot-window'];
+
+// Changes GNOME's own shortcuts, as GNOME Settings would, and waits until the Shell has them.
+async function setGnomeKeys(keys) {
+    for (const [name, value] of Object.entries(keys)) {
+        if (value)
+            gnomeKeys.set_strv(name, value);
+        else
+            gnomeKeys.reset(name);
+    }
+    Gio.Settings.sync();
+    for (const name of Object.keys(keys)) {
+        await until(`the Shell to see the new ${name} key`,
+            () => JSON.stringify(probe(`trayProbe.gnomeKey("${name}")`)) === JSON.stringify(gnomeKeys.get_strv(name)), 5);
+    }
+}
+
+// The menu's first four entries: [name, keys] for an item, 'separator' for a line.
+const firstMenuEntries = () => probe('trayProbe.menuItems()').slice(0, 4)
+    .map(item => item.separator ? 'separator' : [item.label, item.keys]);
+
+test('the screenshot items come first, with the keys GNOME uses, also after a change', () => menuTest(async () => {
+    try {
+        await setGnomeKeys({'show-screenshot-ui': ['<Shift>greater'], 'screenshot': ['<Shift>Print'], 'screenshot-window': ['<Alt>Print']});
+        await openTopBarMenu();
+        assertEqual(firstMenuEntries(), [['Open the screenshot tool', 'Shift + >'], ['Whole screen', 'Shift + Print'],
+            ['Current window', 'Alt + Print'], 'separator']);
+        probe('trayProbe.press("Escape")');
+        await menuClosed();
+        await setGnomeKeys({'screenshot': [], 'screenshot-window': ['<Control><Super>w']});
+        await openTopBarMenu();
+        assertEqual(firstMenuEntries().slice(1, 3), [['Whole screen', ''], ['Current window', 'Ctrl + Super + W']]);
+    } finally {
+        await setGnomeKeys(Object.fromEntries(SCREENSHOT_KEYS.map(name => [name, null])));
+    }
+}));
 test('Whole screen in the top-bar menu saves the screen, without the menu in it', () => menuTest(async () => {
     const before = gnomeShots();
     await openTopBarMenu();
