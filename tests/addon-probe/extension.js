@@ -5,6 +5,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import Gettext from 'gettext';
@@ -91,6 +92,9 @@ export default class Probe extends Extension {
             },
             closeWindow: title => windowTitled(title).delete(global.get_current_time()),
             stageWidth: () => global.stage.width,
+            // E.g. 'DESKTOP', the type Ubuntu's desktop icons give their window.
+            setWindowType: (title, type) => windowTitled(title).set_type(Meta.WindowType[type]),
+            animations: () => St.Settings.get().enable_animations,
             // One of GNOME's own shortcuts, as the Shell sees it now.
             gnomeKey: name => new Gio.Settings({schema_id: 'org.gnome.shell.keybindings'}).get_strv(name),
             windows: () => global.get_window_actors().map(actor => {

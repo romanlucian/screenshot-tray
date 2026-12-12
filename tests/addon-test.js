@@ -698,6 +698,7 @@ test('Current window does nothing when that window closed meanwhile', () => menu
     await openTopBarMenu();
     probe('trayProbe.closeWindow("Settings")');
     await until('Settings to close', () => !settingsWindow(), 5);
+    assertEqual(menuItem('Current window').sensitive, true);   // so the click below runs the item
     const before = gnomeShots();
     await clickMenuItem('Current window');
     await menuClosed();
@@ -713,6 +714,94 @@ test('Current window is greyed out with no window in front', () => menuTest(asyn
         .map(label => items.find(item => item.label === label)?.sensitive), [true, true, false]);
     probe('trayProbe.press("Escape")');
     await menuClosed();
+}));
+
+async function startOtherApp() {
+    const app = Gio.Subprocess.new(['gjs', '-m', `${TEST_DIR}/addon-other-app.js`], Gio.SubprocessFlags.NONE);
+    await until('the other app', () => windowTitled('Other app'));
+    probe('trayProbe.place("Other app", 0, 40, 700, 500)');
+    probe('trayProbe.focus("Other app")');
+    await until('the other app in front', () => windowTitled('Other app').focused);
+    return app;
+}
+
+async function stopOtherApp(app) {
+    app.force_exit();
+    await until('the other app to go', () => !windowTitled('Other app'));
+}
+
+test('Current window is greyed out when the desktop has the keyboard', () => menuTest(async () => {
+    // Ubuntu's desktop icons draw the desktop in a window of type DESKTOP, which takes the
+    // keyboard when the empty desktop is clicked. That is no window to take a picture of.
+    const app = await startOtherApp();
+    try {
+        probe('trayProbe.setWindowType("Other app", "DESKTOP")');
+        probe('trayProbe.focus("Other app")');
+        await until('the desktop in front', () => windowTitled('Other app').focused);
+        await openTopBarMenu();
+        assertEqual(menuItem('Current window').sensitive, false);
+        probe('trayProbe.press("Escape")');
+        await menuClosed();
+    } finally {
+        await stopOtherApp(app);
+    }
+}));
+test('Current window after a click on the tray takes the window worked in before', () => menuTest(async () => {
+    if (!trayWindow()) {
+        askTray('show-recent');
+        await until('the tray window', () => trayWindow());
+    }
+    const app = await startOtherApp();
+    try {
+        const rect = probe('trayProbe.bufferRect("Other app")');
+        probe('trayProbe.focus("Screenshot Tray")');
+        await until('the tray to have the keyboard', () => trayWindow().focused);
+        const before = gnomeShots();
+        await openTopBarMenu();
+        assertEqual(menuItem('Current window').sensitive, true);
+        await clickMenuItem('Current window');
+        const shot = await newGnomeShot(before);
+        // The other app's shape, not the tray's.
+        const [across, down] = [shot.get_width() / rect.width, shot.get_height() / rect.height];
+        if (Math.abs(across - down) > 0.01 || across < 1)
+            throw new Error(`a ${rect.width}×${rect.height} window gave a ${shot.get_width()}×${shot.get_height()} picture`);
+    } finally {
+        await stopOtherApp(app);
+    }
+}));
+
+const desktopLook = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+
+async function setAnimations(on) {
+    desktopLook.set_boolean('enable-animations', on);
+    Gio.Settings.sync();
+    await until(`animations ${on ? 'on' : 'off'} in the Shell`, () => probe('trayProbe.animations()') === on, 5);
+}
+
+test('a screenshot clicked just before the menu is opened again is dropped, never taken later', () => menuTest(async () => {
+    // With animations on, as on most desktops, the menu takes a moment to fade out. Opening
+    // it again in that moment means the click is abandoned.
+    const animationsWere = desktopLook.get_boolean('enable-animations');
+    await setAnimations(true);
+    try {
+        const before = gnomeShots();
+        await openTopBarMenu();
+        await clickMenuItem('Whole screen');
+        await pause(80);    // the click lets go 60 ms after pressing: this presses 20 ms later
+        const icon = probe('trayProbe.topBarIcon()');
+        probe(`trayProbe.moveTo(${icon.x}, ${icon.y})`);
+        probe('trayProbe.click()');
+        await until('the menu open again', () => probe('trayProbe.menuBox()'), 3);
+        await pause(1000);
+        if (gnomeShots().some(shot => !before.includes(shot)))
+            throw new Error('the menu opened again only after it had faded out: this test was too slow');
+        probe('trayProbe.press("Escape")');
+        await menuClosed();
+        await pause(1500);
+        assertEqual(gnomeShots().filter(shot => !before.includes(shot)), []);
+    } finally {
+        await setAnimations(animationsWere);
+    }
 }));
 test('Open the screenshot tool in the top-bar menu opens GNOME\'s tool', () => menuTest(async () => {
     await openTopBarMenu();

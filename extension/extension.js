@@ -61,7 +61,8 @@ export default class ScreenshotTray extends Extension {
         this._restartId = 0;
         this._client = null;
         this._cancellable = null;
-        this._shotSources = new Set();  // screenshots waiting for the menu to close
+        this._shotSources = new Set();  // screenshots about to be taken, the menu gone
+        this._shotWaitId = 0;           // a screenshot waiting for the menu to fade out
         this._shotWindow = null;        // the window in front when the menu opened
         this._gnomeKeys = new Gio.Settings({schema_id: 'org.gnome.shell.keybindings'});
 
@@ -139,6 +140,9 @@ export default class ScreenshotTray extends Extension {
         menu.connect('open-state-changed', (_menu, open) => {
             if (!open)
                 return;
+            // Opened again while it was still fading out: the click before is abandoned, and
+            // the fade it waited for never ends, so it mustn't fire at some later close.
+            this._stopWaiting();
             this._shotWindow = this._currentWindow();
             this._shotItems.get('screenshot-window').item.setSensitive(Boolean(this._shotWindow));
             // Read each time, so a key changed in GNOME Settings shows the next time.
@@ -149,10 +153,19 @@ export default class ScreenshotTray extends Extension {
         });
     }
 
-    // The window being worked in: the one with the keyboard. Never the tray itself.
+    // The window being worked in: the one with the keyboard. When the tray has it (after a
+    // click or a drag on a card), the window used just before. Never the desktop itself,
+    // which Ubuntu's desktop icons draw in a window that takes the keyboard when clicked.
     _currentWindow() {
-        const window = global.display.focus_window;
-        return window && !this._windows.get(window)?.pinned ? window : null;
+        let window = global.display.focus_window;
+        if (window && this._windows.get(window)?.pinned) {
+            const workspace = global.workspace_manager.get_active_workspace();
+            window = global.display.get_tab_list(Meta.TabList.NORMAL, workspace)
+                .find(candidate => !candidate.minimized) ?? null;
+        }
+        if (!window || window.get_window_type() === Meta.WindowType.DESKTOP)
+            return null;
+        return window;
     }
 
     // Runs fn once the menu has gone from the screen, so it's never in the picture, and
@@ -171,10 +184,17 @@ export default class ScreenshotTray extends Extension {
             run();
             return;
         }
-        const id = menu.connect('menu-closed', () => {
-            menu.disconnect(id);
+        this._stopWaiting();
+        this._shotWaitId = menu.connect('menu-closed', () => {
+            this._stopWaiting();
             run();
         });
+    }
+
+    _stopWaiting() {
+        if (this._shotWaitId)
+            this._indicator.menu.disconnect(this._shotWaitId);
+        this._shotWaitId = 0;
     }
 
     async _shootScreen() {
@@ -188,7 +208,10 @@ export default class ScreenshotTray extends Extension {
 
     async _shootWindow(window) {
         // The window may have closed while the menu was open: then there's nothing to take.
-        const actor = global.get_window_actors().find(item => item.meta_window === window);
+        // (Not global.get_window_actors(): add-ons such as the desktop icons change that list.)
+        if (!window || !global.display.list_all_windows().includes(window))
+            return;
+        const actor = window.get_compositor_private();
         if (!actor)
             return;
         try {
@@ -246,6 +269,8 @@ export default class ScreenshotTray extends Extension {
             this._appIndicatorSettings.disconnect(this._appIndicatorSettingsId);
         this._appIndicatorSettingsId = 0;
         this._appIndicatorSettings = null;
+        if (this._indicator)
+            this._stopWaiting();    // before destroy(), whose close would otherwise run it
         this._indicator?.destroy();
         this._indicator = null;
         this._shotSources.forEach(id => GLib.source_remove(id));
