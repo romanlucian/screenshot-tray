@@ -2,6 +2,7 @@
 // The real add-on and the real tray in a separate, invisible GNOME Shell: pinned in the
 // chosen corner, real key presses and real mouse clicks. Run through tests/addon.sh.
 
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
@@ -528,6 +529,162 @@ if (CHROME) {
         }
     });
 }
+// The top-bar menu: a real click on the tray's icon, then on one of the menu's items.
+async function openTopBarMenu() {
+    const icon = probe('trayProbe.topBarIcon()');
+    probe(`trayProbe.moveTo(${icon.x}, ${icon.y})`);
+    await pause(150);
+    probe('trayProbe.click()');
+    await until('the top-bar menu to open', () => probe('trayProbe.menuBox()'), 5);
+    await pause(200);
+}
+
+function menuItem(label) {
+    const item = probe('trayProbe.menuItems()').find(entry => entry.label === label);
+    if (!item)
+        throw new Error(`no "${label}" in the top-bar menu`);
+    return item;
+}
+
+async function clickMenuItem(label) {
+    const item = menuItem(label);
+    probe(`trayProbe.moveTo(${item.x}, ${item.y})`);
+    await pause(150);
+    probe('trayProbe.click()');
+}
+
+async function menuClosed() {
+    await until('the top-bar menu to close', () => !probe('trayProbe.menuBox()'), 5);
+}
+
+// After a menu test, also a failed one: nothing of the menu or GNOME's tool stays open to
+// catch the next test's keys and clicks.
+async function menuTest(fn) {
+    try {
+        await fn();
+    } finally {
+        if (probe('trayProbe.menuBox()') || probe('trayProbe.screenshotToolOpen()')) {
+            probe('trayProbe.press("Escape")');
+            await pause(500);
+        }
+    }
+}
+
+// The pictures GNOME has saved so far in its own Screenshots folder.
+function gnomeShots() {
+    const folder = Gio.File.new_for_path(probe('trayProbe.screenshotsFolder()'));
+    if (!folder.query_exists(null))
+        return [];
+    return [...folder.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null)]
+        .map(info => info.get_name()).filter(name => name.endsWith('.png'));
+}
+
+async function loadPicture(path, what) {
+    let picture = null;
+    await until(what, () => {
+        try {
+            picture = GdkPixbuf.Pixbuf.new_from_file(path);
+            return true;
+        } catch {
+            return false;
+        }
+    }, 8);
+    return picture;
+}
+
+async function newGnomeShot(before) {
+    let name = null;
+    await until('GNOME to save a new screenshot', () => (name = gnomeShots().find(shot => !before.includes(shot))), 8);
+    return loadPicture(GLib.build_filenamev([probe('trayProbe.screenshotsFolder()'), name]), 'the new screenshot to load');
+}
+
+function screenNow(name) {
+    const path = `${WORK}/${name}.png`;
+    probe(`trayProbe.saveScreen(${JSON.stringify(path)})`);
+    return loadPicture(path, `the picture ${name}`);
+}
+
+// The red, green and blue of a 5×5 patch of a picture.
+function patch(picture, x, y) {
+    const part = picture.new_subpixbuf(x, y, 5, 5).copy();
+    const [bytes, channels, stride] = [part.get_pixels(), part.get_n_channels(), part.get_rowstride()];
+    const values = [];
+    for (let row = 0; row < 5; row++) {
+        for (let column = 0; column < 5; column++)
+            values.push(...bytes.slice(row * stride + column * channels, row * stride + column * channels + 3));
+    }
+    return values;
+}
+
+const difference = (one, other) => Math.max(...one.map((value, i) => Math.abs(value - other[i])));
+const testScale = () => Number(GLib.getenv('TRAY_TEST_SCALE') ?? '1');
+
+test('Whole screen in the top-bar menu saves the screen, without the menu in it', () => menuTest(async () => {
+    const before = gnomeShots();
+    await openTopBarMenu();
+    const box = probe('trayProbe.menuBox()');
+    const withMenu = await screenNow('menu-open');
+    await clickMenuItem('Whole screen');
+    const shot = await newGnomeShot(before);
+    await menuClosed();
+    const withoutMenu = await screenNow('menu-closed');
+    const scale = shot.get_width() / probe('trayProbe.stageWidth()');
+    assertEqual(Math.abs(scale - testScale()) < 0.01, true);
+    const [x, y] = [Math.round((box.x + box.width / 2) * scale), Math.round((box.y + box.height / 2) * scale)];
+    const [open, taken, closed] = [withMenu, shot, withoutMenu].map(picture => patch(picture, x, y));
+    assertEqual([difference(open, closed) > 8, difference(taken, closed) <= 8], [true, true]);
+}));
+test('Current window in the top-bar menu saves the window in front', () => menuTest(async () => {
+    askTray('settings');
+    await settingsInFront('for Current window');
+    const before = gnomeShots();
+    const rect = probe('trayProbe.bufferRect("Settings")');
+    await openTopBarMenu();
+    await clickMenuItem('Current window');
+    const shot = await newGnomeShot(before);
+    await menuClosed();
+    // The whole window, not a part of it: the same shape.
+    const [across, down] = [shot.get_width() / rect.width, shot.get_height() / rect.height];
+    if (Math.abs(across - down) > 0.01 || across < 1)
+        throw new Error(`a ${rect.width}×${rect.height} window gave a ${shot.get_width()}×${shot.get_height()} picture`);
+    // And the same picture GNOME's own key gives. With fractional scaling GNOME draws a window
+    // at its app's buffer scale, e.g. twice its size at 133 %, so the screen's scale can't tell.
+    const beforeKey = gnomeShots();
+    probe('trayProbe.press("Alt_L", "Print")');
+    const byKey = await newGnomeShot(beforeKey);
+    assertEqual([shot.get_width(), shot.get_height()], [byKey.get_width(), byKey.get_height()]);
+}));
+test('Current window does nothing when that window closed meanwhile', () => menuTest(async () => {
+    if (!settingsWindow())
+        askTray('settings');
+    await settingsInFront('for a window that closes');
+    await openTopBarMenu();
+    probe('trayProbe.closeWindow("Settings")');
+    await until('Settings to close', () => !settingsWindow(), 5);
+    const before = gnomeShots();
+    await clickMenuItem('Current window');
+    await menuClosed();
+    await pause(2000);
+    assertEqual(gnomeShots().filter(shot => !before.includes(shot)), []);
+}));
+test('Current window is greyed out with no window in front', () => menuTest(async () => {
+    probe('trayProbe.unfocusAll()');
+    await until('no window in front', () => !windows().some(window => window.focused), 3);
+    await openTopBarMenu();
+    const items = probe('trayProbe.menuItems()');
+    assertEqual(['Open the screenshot tool', 'Whole screen', 'Current window']
+        .map(label => items.find(item => item.label === label)?.sensitive), [true, true, false]);
+    probe('trayProbe.press("Escape")');
+    await menuClosed();
+}));
+test('Open the screenshot tool in the top-bar menu opens GNOME\'s tool', () => menuTest(async () => {
+    await openTopBarMenu();
+    await clickMenuItem('Open the screenshot tool');
+    await until('GNOME\'s screenshot tool to open', () => probe('trayProbe.screenshotToolOpen()'), 5);
+    await pause(300);
+    probe('trayProbe.press("Escape")');
+    await until('the screenshot tool to close', () => !probe('trayProbe.screenshotToolOpen()'), 5);
+}));
 test('the tray is pinned bottom-left, above other windows, on every workspace', async () => {
     takeScreenshot(2);
     takeScreenshot(3);

@@ -7,11 +7,22 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
+import Gettext from 'gettext';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 const now = () => GLib.get_monotonic_time();
+const trayButton = () => Main.panel.statusArea['screenshot-tray@zincoo.com'];
+const windowTitled = title => global.get_window_actors()
+    .find(actor => actor.meta_window.get_title() === title).meta_window;
+
+function centreOf(actor) {
+    const [x, y] = actor.get_transformed_position();
+    const [width, height] = actor.get_transformed_size();
+    return {x: x + width / 2, y: y + height / 2};
+}
 
 export default class Probe extends Extension {
     enable() {
@@ -46,6 +57,40 @@ export default class Probe extends Extension {
                 new Shell.Screenshot().screenshot(false, stream, () => stream.close(null));
             },
             inOverview: () => Main.overview.visible,
+            // The tray's icon in the top bar and its menu, in stage coordinates like moveTo.
+            topBarIcon: () => centreOf(trayButton()),
+            menuItems: () => trayButton().menu._getMenuItems().map(item => {
+                const separator = item instanceof PopupMenu.PopupSeparatorMenuItem;
+                const keys = item.get_children().find(child => child.has_style_class_name?.('screenshot-tray-keys'));
+                return {
+                    label: separator ? '' : item.label?.text ?? '',
+                    keys: keys?.visible ? keys.text : '',
+                    sensitive: item.sensitive,
+                    separator,
+                    ...centreOf(item),
+                };
+            }),
+            menuBox: () => {
+                const menu = trayButton().menu;
+                if (!menu.isOpen)
+                    return null;
+                const [x, y] = menu.box.get_transformed_position();
+                const [width, height] = menu.box.get_transformed_size();
+                return {x, y, width, height};
+            },
+            // Where GNOME saves its screenshots (as _storeScreenshot in ui/screenshot.js works it out).
+            screenshotsFolder: () => GLib.build_filenamev([
+                GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) || GLib.get_home_dir(),
+                Gettext.dgettext('gnome-shell', 'Screenshots'),
+            ]),
+            screenshotToolOpen: () => Main.screenshotUI.visible,
+            unfocusAll: () => global.display.unset_input_focus(global.get_current_time()),
+            bufferRect: title => {
+                const {x, y, width, height} = windowTitled(title).get_buffer_rect();
+                return {x, y, width, height};
+            },
+            closeWindow: title => windowTitled(title).delete(global.get_current_time()),
+            stageWidth: () => global.stage.width,
             windows: () => global.get_window_actors().map(actor => {
                 const window = actor.meta_window;
                 const frame = window.get_frame_rect();

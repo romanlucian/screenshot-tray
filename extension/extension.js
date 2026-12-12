@@ -5,8 +5,10 @@
 // starts its window, so GNOME trusts it. Then keeps that window in the bottom corner
 // chosen in Settings, above other windows, on every workspace, out of Alt+Tab, and
 // never taking the keyboard when it appears. It also listens for the tray's shortcuts,
-// since only the desktop itself can see keys pressed while another app is in front.
+// since only the desktop itself can see keys pressed while another app is in front, and
+// its top-bar menu takes screenshots the way GNOME's own keys do.
 
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
@@ -17,6 +19,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {captureScreenshot, showScreenshotUI} from 'resource:///org/gnome/shell/ui/screenshot.js';
 
 const APP_ID = 'com.zincoo.ScreenshotTray';
 const APP_PATH = '/com/zincoo/ScreenshotTray';
@@ -26,6 +29,13 @@ const QUICK_EXIT_MS = 10000;    // a tray that stops sooner than this counts as 
 const MAX_CRASHES = 5;          // after that, leave it off until the next login
 // Each is a setting named shortcut-<action>, and an action in app/main.js.
 const SHORTCUT_ACTIONS = ['restore-last', 'show-recent', 'clear', 'settings'];
+// GNOME's own screenshot shortcuts (org.gnome.shell.keybindings), also at the top of the
+// menu. The names are those of the Shortcuts tab in Settings (app/preferences.js).
+const SCREENSHOT_ITEMS = [
+    ['show-screenshot-ui', 'Open the screenshot tool', 'screenshot-ui-area-symbolic'],
+    ['screenshot', 'Whole screen', 'screenshot-ui-display-symbolic'],
+    ['screenshot-window', 'Current window', 'screenshot-ui-window-symbolic'],
+];
 
 export default class ScreenshotTray extends Extension {
     enable() {
@@ -34,6 +44,8 @@ export default class ScreenshotTray extends Extension {
         this._restartId = 0;
         this._client = null;
         this._cancellable = null;
+        this._shotSources = new Set();  // screenshots waiting for the menu to close
+        this._shotWindow = null;        // the window in front when the menu opened
 
         this._settings = this.getSettings();
         this._displayIds = [
@@ -64,6 +76,8 @@ export default class ScreenshotTray extends Extension {
         this._indicator.add_child(icon);
         this._matchNeighbours(icon);
         const menu = this._indicator.menu;
+        this._addScreenshotItems(menu);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         menu.addAction('Bring back the last closed', () => this._askTray('restore-last'));
         menu.addAction('Show the newest screenshots', () => this._askTray('show-recent'));
         menu.addAction('Clear the tray', () => this._askTray('clear'));
@@ -75,6 +89,90 @@ export default class ScreenshotTray extends Extension {
         menu.addAction('About Screenshot Tray', () => this._askTray('about'));
         menu.addAction('Quit Screenshot Tray', () => this._quit());
         Main.panel.addToStatusArea(this.uuid, this._indicator);
+    }
+
+    // Takes a screenshot the way GNOME's own keys do: the same sound, the picture saved in
+    // Screenshots (so its card appears in the tray) and put on the clipboard.
+    _addScreenshotItems(menu) {
+        this._shotItems = new Map();
+        for (const [key, label, iconName] of SCREENSHOT_ITEMS) {
+            const item = menu.addAction(label, () => {
+                const window = this._shotWindow;    // as it was when the menu opened
+                this._whenMenuClosed(() => {
+                    if (key === 'show-screenshot-ui')
+                        showScreenshotUI();
+                    else if (key === 'screenshot')
+                        this._shootScreen();
+                    else
+                        this._shootWindow(window);
+                });
+            }, iconName);
+            const keys = new St.Label({
+                style_class: 'screenshot-tray-keys',
+                x_expand: true,
+                x_align: Clutter.ActorAlign.END,
+                y_align: Clutter.ActorAlign.CENTER,
+                opacity: 150,
+                visible: false,
+            });
+            item.add_child(keys);
+            this._shotItems.set(key, {item, keys});
+        }
+        menu.connect('open-state-changed', (_menu, open) => {
+            if (!open)
+                return;
+            this._shotWindow = this._currentWindow();
+            this._shotItems.get('screenshot-window').item.setSensitive(Boolean(this._shotWindow));
+        });
+    }
+
+    // The window being worked in: the one with the keyboard. Never the tray itself.
+    _currentWindow() {
+        const window = global.display.focus_window;
+        return window && !this._windows.get(window)?.pinned ? window : null;
+    }
+
+    // Runs fn once the menu has gone from the screen, so it's never in the picture, and
+    // GNOME's screenshot tool doesn't open while the menu still holds the mouse.
+    _whenMenuClosed(fn) {
+        const run = () => {
+            const id = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                this._shotSources.delete(id);
+                fn();
+                return GLib.SOURCE_REMOVE;
+            });
+            this._shotSources.add(id);
+        };
+        const menu = this._indicator.menu;
+        if (!menu.actor.visible) {
+            run();
+            return;
+        }
+        const id = menu.connect('menu-closed', () => {
+            menu.disconnect(id);
+            run();
+        });
+    }
+
+    async _shootScreen() {
+        try {
+            const [content] = await new Shell.Screenshot().screenshot_stage_to_content();
+            await captureScreenshot(content.get_texture(), null, 1, null);
+        } catch (e) {
+            console.error(`Screenshot Tray: could not take a screenshot: ${e.message}`);
+        }
+    }
+
+    async _shootWindow(window) {
+        // The window may have closed while the menu was open: then there's nothing to take.
+        const actor = global.get_window_actors().find(item => item.meta_window === window);
+        if (!actor)
+            return;
+        try {
+            await captureScreenshot(actor.paint_to_content(null).get_texture(), null, 1, null);
+        } catch (e) {
+            console.error(`Screenshot Tray: could not take a screenshot of the window: ${e.message}`);
+        }
     }
 
     // Gives the icon the same spacing as Ubuntu's other top-bar icons (its AppIndicator
@@ -127,6 +225,10 @@ export default class ScreenshotTray extends Extension {
         this._appIndicatorSettings = null;
         this._indicator?.destroy();
         this._indicator = null;
+        this._shotSources.forEach(id => GLib.source_remove(id));
+        this._shotSources = null;
+        this._shotItems = null;
+        this._shotWindow = null;
 
         if (this._restartId)
             GLib.source_remove(this._restartId);
