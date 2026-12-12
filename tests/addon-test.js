@@ -719,7 +719,6 @@ test('Current window is greyed out with no window in front', () => menuTest(asyn
 async function startOtherApp() {
     const app = Gio.Subprocess.new(['gjs', '-m', `${TEST_DIR}/addon-other-app.js`], Gio.SubprocessFlags.NONE);
     await until('the other app', () => windowTitled('Other app'));
-    probe('trayProbe.place("Other app", 0, 40, 700, 500)');
     probe('trayProbe.focus("Other app")');
     await until('the other app in front', () => windowTitled('Other app').focused);
     return app;
