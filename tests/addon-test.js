@@ -656,6 +656,13 @@ test('the screenshot items come first, with the keys GNOME uses, also after a ch
         await setGnomeKeys(Object.fromEntries(SCREENSHOT_KEYS.map(name => [name, null])));
     }
 }));
+test('in the top-bar menu, each item\'s keys stand well apart from its name', () => menuTest(async () => {
+    await openTopBarMenu();
+    // Logical pixels, on the widest row too, where the menu leaves no room to spare.
+    const gaps = probe('trayProbe.menuItems()').filter(item => item.gap !== null).map(item => Math.round(item.gap));
+    if (gaps.length !== 3 || gaps.some(gap => gap < 20))
+        throw new Error(`gaps between the names and their keys: ${JSON.stringify(gaps)}`);
+}));
 test('Whole screen in the top-bar menu saves the screen, without the menu in it', () => menuTest(async () => {
     const before = gnomeShots();
     await openTopBarMenu();

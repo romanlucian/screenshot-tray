@@ -128,6 +128,7 @@ export default class ScreenshotTray extends Extension {
             }, iconName);
             const keys = new St.Label({
                 style_class: 'screenshot-tray-keys',
+                style: 'padding-left: 24px;',   // the widest row would leave no room
                 x_expand: true,
                 x_align: Clutter.ActorAlign.END,
                 y_align: Clutter.ActorAlign.CENTER,

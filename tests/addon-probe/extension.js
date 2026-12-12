@@ -63,9 +63,18 @@ export default class Probe extends Extension {
             menuItems: () => trayButton().menu._getMenuItems().map(item => {
                 const separator = item instanceof PopupMenu.PopupSeparatorMenuItem;
                 const keys = item.get_children().find(child => child.has_style_class_name?.('screenshot-tray-keys'));
+                // The space between the end of the name and the start of the keys' text.
+                let gap = null;
+                if (keys?.visible) {
+                    const [labelX] = item.label.get_transformed_position();
+                    const [labelWidth] = item.label.get_transformed_size();
+                    const [keysX] = keys.clutter_text.get_transformed_position();
+                    gap = keysX - (labelX + labelWidth);
+                }
                 return {
                     label: separator ? '' : item.label?.text ?? '',
                     keys: keys?.visible ? keys.text : '',
+                    gap,
                     sensitive: item.sensitive,
                     separator,
                     ...centreOf(item),
